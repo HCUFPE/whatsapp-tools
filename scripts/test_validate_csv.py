@@ -52,7 +52,7 @@ class TestValidateCsv(unittest.TestCase):
         self.assertIn('"João da Silva"', fixed_content)
         self.assertIn('"Hospital Universitário de Brasília"', fixed_content)
         self.assertIn('"02/10/2026"', fixed_content)
-        self.assertIn('"13:30"', fixed_content)
+        self.assertIn('"13:00"', fixed_content)
         self.assertIn('"SGAN 605 - Asa Norte, DF"', fixed_content)
         # Marketing trigger still reported as unfixed warning
         self.assertTrue(
@@ -141,7 +141,7 @@ class TestValidateCsv(unittest.TestCase):
         )
         self.assertEqual(
             lines[1],
-            '"5561987654321","Hospital HU","João da Silva","Cardiologia","02/10/2026","13:30","SGAN 605 - DF","Sala 402","Sem orientações adicionais","(61) 2028-5000"',
+            '"5561987654321","Hospital HU","João da Silva","Cardiologia","02/10/2026","13:00","SGAN 605 - DF","Sala 402","Sem orientações adicionais","(61) 2028-5000"',
         )
 
     def test_explicit_flow_missing_mandatory_column_errors(self) -> None:
@@ -182,6 +182,28 @@ class TestValidateCsv(unittest.TestCase):
         csv_path.write_text("col1\nval1\n", encoding="utf-8")
         res = validate_and_fix_csv(csv_path, apply_fix=False, flow_id="F99")
         self.assertTrue(any(i.severity == "ERROR" and "Unknown flow" in i.message for i in res.issues))
+
+    def test_hora_shift_transformation_and_out_of_range(self) -> None:
+        csv_path = self.tmp_path / "hora_shifts.csv"
+        csv_path.write_text(
+            '"num_telefone","HOSPITAL_NOME","PACIENTE_NOME","CONSULTA_ESPECIALIDADE","DATA","HORA","ENDERECO","LOCAL","ORIENTACOES","TELEFONE_CONTATO"\n'
+            '"5561987654321","Hospital HU","João da Silva","Cardiologia","02/10/2026","7:00","SGAN 605 - DF","Sala 402","Sem orientações adicionais","(61) 2028-5000"\n'
+            '"5561987654322","Hospital HU","Maria Silva","Cardiologia","02/10/2026","12:59","SGAN 605 - DF","Sala 402","Sem orientações adicionais","(61) 2028-5000"\n'
+            '"5561987654323","Hospital HU","José Silva","Cardiologia","02/10/2026","19:00","SGAN 605 - DF","Sala 402","Sem orientações adicionais","(61) 2028-5000"\n'
+            '"5561987654324","Hospital HU","Ana Silva","Cardiologia","02/10/2026","06:59","SGAN 605 - DF","Sala 402","Sem orientações adicionais","(61) 2028-5000"\n'
+            '"5561987654325","Hospital HU","Pedro Silva","Cardiologia","02/10/2026","19:01","SGAN 605 - DF","Sala 402","Sem orientações adicionais","(61) 2028-5000"\n',
+            encoding="utf-8",
+        )
+
+        res = validate_and_fix_csv(csv_path, apply_fix=True)
+        lines = csv_path.read_text(encoding="utf-8").splitlines()
+        self.assertIn('"07:00"', lines[1])
+        self.assertIn('"07:00"', lines[2])
+        self.assertIn('"13:00"', lines[3])
+        self.assertIn('"06:59"', lines[4])
+        self.assertIn('"19:01"', lines[5])
+        self.assertTrue(any("06:59" in i.message and "outside" in i.message for i in res.issues))
+        self.assertTrue(any("19:01" in i.message and "outside" in i.message for i in res.issues))
 
 
 if __name__ == "__main__":

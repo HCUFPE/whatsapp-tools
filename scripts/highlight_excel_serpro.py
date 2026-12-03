@@ -44,6 +44,7 @@ FONT_META_ISSUE = Font(color="833C0C", bold=True)
 
 FILL_ROW_ISSUE = PatternFill(start_color="FFF2CC", end_color="FFF2CC", fill_type="solid")
 FILL_ROW_DISCARD = PatternFill(start_color="FCE4D6", end_color="FCE4D6", fill_type="solid")
+FILL_ROW_ORANGE = PatternFill(start_color="FFA500", end_color="FFA500", fill_type="solid")
 
 BODY_TEMPLATES: dict[str, str] = {
     "consultas": (
@@ -159,11 +160,19 @@ def process_sheet(
     sheet_key: str,
 ) -> dict[str, int]:
     """Validate and highlight rows/cells in one worksheet."""
-    stats = Counter(total=0, ok=0, invalid_phone=0, duplicate_phone=0, meta_issue=0)
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from clean_orientacoes import transform_hora
+
+    stats = Counter(
+        total=0, ok=0, invalid_phone=0, duplicate_phone=0, meta_issue=0, hora_out_of_range=0
+    )
     headers = build_header_map(ws)
 
     phone_col = headers.get("NUM_TELEFONE")
     orient_col = headers.get("ORIENTACOES")
+    hora_col = headers.get("HORA")
 
     status_col = headers.get("VALIDACAO_SERPRO")
     if status_col is None:
@@ -191,6 +200,21 @@ def process_sheet(
         reasons: list[str] = []
         discard_row = False
         has_any_issue = False
+        hora_out_of_range = False
+
+        # 0) HORA shift transformation & out-of-range check
+        if hora_col is not None:
+            hora_cell = ws.cell(row=row_idx, column=hora_col)
+            new_hora, in_range = transform_hora(hora_cell.value)
+            if in_range:
+                hora_cell.value = new_hora
+            else:
+                hora_out_of_range = True
+                stats["hora_out_of_range"] += 1
+                has_any_issue = True
+                reasons.append(
+                    f"HORA FORA DO TURNO: '{cell_str(hora_cell.value)}' (mantido; esperado 07:00-12:59 ou 13:00-19:00)"
+                )
 
         # 1) Phone validation
         phone_err: str | None = None
@@ -253,7 +277,11 @@ def process_sheet(
 
         # Subtle row highlight for non-highlighted cells so the row stands out
         if has_any_issue:
-            row_fill = FILL_ROW_DISCARD if discard_row else FILL_ROW_ISSUE
+            row_fill = (
+                FILL_ROW_ORANGE
+                if hora_out_of_range
+                else (FILL_ROW_DISCARD if discard_row else FILL_ROW_ISSUE)
+            )
             for col_idx in range(1, status_col):
                 cell = ws.cell(row=row_idx, column=col_idx)
                 if cell.fill is None or cell.fill.fill_type is None:
@@ -266,7 +294,9 @@ def process_sheet(
             column=status_col,
             value=" | ".join(reasons) if reasons else "OK",
         )
-        if discard_row:
+        if hora_out_of_range:
+            status_cell.fill = FILL_ROW_ORANGE
+        elif discard_row:
             status_cell.fill = FILL_INVALID_PHONE
             status_cell.font = FONT_INVALID_PHONE
         elif has_any_issue:

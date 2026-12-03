@@ -22,6 +22,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from clean_orientacoes import parse_hora_hm, transform_hora
+
 # ---------------------------------------------------------------------------
 # Template & Flow definitions from the HU Brasil Catalog
 # ---------------------------------------------------------------------------
@@ -404,22 +410,21 @@ def normalize_date(val: str) -> tuple[str, bool, str | None]:
     return s, False, f"DATA '{s}' does not match DD/MM/YYYY format."
 
 
-def normalize_time(val: str) -> tuple[str, bool, str | None]:
-    """Validate and optionally fix time to HH:MM."""
+def normalize_time(val: str) -> tuple[str, bool, str | None, bool]:
+    """Validate, normalize, and apply shift transformation to HORA.
+
+    Returns (new_value, was_modified, error_or_none, in_shift_range).
+    """
     s = val.strip()
     if not s:
-        return s, False, "HORA is empty."
-    if TIME_HHMM.match(s):
-        return s, s != val, None
-    m_sec = TIME_HHMMSS.match(s)
-    if m_sec:
-        return m_sec.group(1), True, None
-    m_h = TIME_H_FORMAT.match(s)
-    if m_h:
-        hh = m_h.group(1).zfill(2)
-        mm = m_h.group(2) or "00"
-        return f"{hh}:{mm}", True, None
-    return s, False, f"HORA '{s}' does not match HH:MM format."
+        return s, False, "HORA is empty.", False
+    if parse_hora_hm(s) is None:
+        return s, False, f"HORA '{s}' does not match HH:MM format.", False
+    transformed, in_range = transform_hora(s)
+    if in_range:
+        out = str(transformed)
+        return out, out != val, None, True
+    return val, False, None, False
 
 
 def check_text_policies(value: str) -> list[str]:
@@ -698,9 +703,16 @@ def validate_and_fix_csv(
                         result.fixes_applied += 1
 
             elif col_name == "HORA":
-                norm_t, t_mod, t_err = normalize_time(val)
+                norm_t, t_mod, t_err, t_in_range = normalize_time(val)
                 if t_err:
                     result.add("ERROR", t_err, row=row_idx, column=col_name)
+                elif not t_in_range:
+                    result.add(
+                        "WARNING",
+                        f"Time '{val}' is outside 07:00-12:59 and 13:00-19:00; kept as is.",
+                        row=row_idx,
+                        column=col_name,
+                    )
                 elif t_mod:
                     result.add(
                         "WARNING",

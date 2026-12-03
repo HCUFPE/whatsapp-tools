@@ -252,3 +252,116 @@ def test_empty_or_placeholder_orientacoes_returns_default(tmp_path: Path) -> Non
     with csv_out.open("r", encoding="utf-8", newline="") as f:
         out_rows = list(csv.DictReader(f))
     assert out_rows[0]["ORIENTACOES"] == "Sem orientações adicionais"
+
+
+def test_hora_transformation_csv_and_orange_row_in_xlsx(tmp_path: Path) -> None:
+    assert co.transform_hora("7:00") == ("07:00", True)
+    assert co.transform_hora("12:59") == ("07:00", True)
+    assert co.transform_hora("13:00") == ("13:00", True)
+    assert co.transform_hora("19:00") == ("13:00", True)
+    assert co.transform_hora("06:59") == ("06:59", False)
+    assert co.transform_hora("19:01") == ("19:01", False)
+
+    csv_in = tmp_path / "turnos.csv"
+    rows = [
+        {
+            "NUM_TELEFONE": "5581987654321",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "EXAME_NOME": "GLICOSE",
+            "DATA": "25/11/2026",
+            "HORA": "08:45",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Lab",
+            "ORIENTACOES": "Não necessita jejum.",
+        },
+        {
+            "NUM_TELEFONE": "5581987654322",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "EXAME_NOME": "TSH",
+            "DATA": "25/11/2026",
+            "HORA": "15:20",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Lab",
+            "ORIENTACOES": "Não necessita jejum.",
+        },
+        {
+            "NUM_TELEFONE": "5581987654323",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "EXAME_NOME": "URINA",
+            "DATA": "25/11/2026",
+            "HORA": "06:30",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Lab",
+            "ORIENTACOES": "Não necessita jejum.",
+        },
+        {
+            "NUM_TELEFONE": "5581987654324",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "EXAME_NOME": "ECG",
+            "DATA": "25/11/2026",
+            "HORA": "20:10",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Lab",
+            "ORIENTACOES": "Não necessita jejum.",
+        },
+    ]
+    with csv_in.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    csv_out = tmp_path / "turnos_limpo.csv"
+    xlsx_out = tmp_path / "turnos_highlighted.xlsx"
+    assert co.main([str(csv_in), "-o", str(csv_out), "--excel", str(xlsx_out)]) == 0
+
+    with csv_out.open("r", encoding="utf-8", newline="") as f:
+        out_rows = list(csv.DictReader(f))
+    assert [r["HORA"] for r in out_rows] == ["07:00", "13:00", "06:30", "20:10"]
+
+    wb = openpyxl.load_workbook(xlsx_out)
+    ws = wb["exames"]
+    headers = hes.build_header_map(ws)
+    hora_col = headers["HORA"]
+    status_col = headers["VALIDACAO_SERPRO"]
+
+    assert ws.cell(row=2, column=hora_col).value == "07:00"
+    assert ws.cell(row=2, column=status_col).value == "OK"
+    assert ws.cell(row=3, column=hora_col).value == "13:00"
+    assert ws.cell(row=3, column=status_col).value == "OK"
+
+    for out_row in (4, 5):
+        for col_idx in range(1, status_col + 1):
+            fill_color = ws.cell(row=out_row, column=col_idx).fill.start_color.rgb
+            assert fill_color in ("00FFA500", "FFA500")
+        assert "HORA FORA DO TURNO" in str(ws.cell(row=out_row, column=status_col).value)
+
+    assert ws.cell(row=4, column=hora_col).value == "06:30"
+    assert ws.cell(row=5, column=hora_col).value == "20:10"
+
+
+def test_highlight_excel_serpro_transforms_hora_in_xlsx_input(tmp_path: Path) -> None:
+    import datetime
+
+    xlsx_in = tmp_path / "entrada.xlsx"
+    xlsx_out = tmp_path / "saida.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "consultas"
+    ws.append(["NUM_TELEFONE", "HOSPITAL_NOME", "CONSULTA_ESPECIALIDADE", "DATA", "HORA", "ENDERECO", "LOCAL", "ORIENTACOES"])
+    ws.append(["5581987654321", "HC-UFPE", "Cardiologia", "25/11/2026", datetime.time(10, 15), "Rua A", "Sala 1", "Sem orientações adicionais"])
+    ws.append(["5581987654322", "HC-UFPE", "Cardiologia", "25/11/2026", datetime.time(19, 30), "Rua A", "Sala 1", "Sem orientações adicionais"])
+    wb.save(xlsx_in)
+
+    assert hes.main([str(xlsx_in), "-o", str(xlsx_out)]) == 0
+
+    wb_out = openpyxl.load_workbook(xlsx_out)
+    ws_out = wb_out["consultas"]
+    headers = hes.build_header_map(ws_out)
+    hora_col = headers["HORA"]
+    status_col = headers["VALIDACAO_SERPRO"]
+
+    assert ws_out.cell(row=2, column=hora_col).value == "07:00"
+    assert ws_out.cell(row=2, column=status_col).value == "OK"
+    assert ws_out.cell(row=3, column=hora_col).value == datetime.time(19, 30)
+    assert ws_out.cell(row=3, column=hora_col).fill.start_color.rgb in ("00FFA500", "FFA500")
+    assert "HORA FORA DO TURNO" in str(ws_out.cell(row=3, column=status_col).value)

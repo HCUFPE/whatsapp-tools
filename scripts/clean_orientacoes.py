@@ -24,10 +24,12 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime
 import io
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 DEFAULT_ORIENTACOES = "Sem orientações adicionais"
 EMPTY_ORIENTACOES_VALUES = {"", "-", "-.", "'-", "'-."}
@@ -80,6 +82,52 @@ _AGE_OR_SHIFT_JEJUM_RE = re.compile(
     r"^(?:Crianças\s+(?:até|acima)|Este exame necessita de 8 horas de jejum para a coleta da manhã)",
     re.IGNORECASE,
 )
+
+_HORA_COLON_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
+_HORA_H_RE = re.compile(r"^(\d{1,2})[hH](\d{2})?$")
+
+
+def parse_hora_hm(value: Any) -> tuple[int, int] | None:
+    """Extrai (hora, minuto) de string ou datetime/time, ou None se inválido."""
+    if isinstance(value, (datetime.datetime, datetime.time)):
+        return value.hour, value.minute
+    if value is None:
+        return None
+    s = str(value).strip()
+    if not s:
+        return None
+    m = _HORA_COLON_RE.match(s)
+    if m:
+        hh, mm = int(m.group(1)), int(m.group(2))
+        ss = int(m.group(3)) if m.group(3) is not None else 0
+        if 0 <= hh <= 23 and 0 <= mm <= 59 and 0 <= ss <= 59:
+            return hh, mm
+        return None
+    m_h = _HORA_H_RE.match(s)
+    if m_h:
+        hh = int(m_h.group(1))
+        mm = int(m_h.group(2)) if m_h.group(2) is not None else 0
+        if 0 <= hh <= 23 and 0 <= mm <= 59:
+            return hh, mm
+        return None
+    return None
+
+
+def transform_hora(value: Any) -> tuple[Any, bool]:
+    """Padroniza HORA por turno: 07:00-12:59 -> '07:00', 13:00-19:00 -> '13:00'.
+
+    Valores fora dessas duas faixas (ou inválidos) são mantidos como estão.
+    Retorna (valor_resultante, dentro_da_faixa).
+    """
+    hm = parse_hora_hm(value)
+    if hm is None:
+        return value, False
+    total_minutes = hm[0] * 60 + hm[1]
+    if 7 * 60 <= total_minutes <= 12 * 60 + 59:
+        return "07:00", True
+    if 13 * 60 <= total_minutes <= 19 * 60:
+        return "13:00", True
+    return value, False
 
 
 def _normalize_line(raw_line: str) -> str:
@@ -340,6 +388,7 @@ def process_file(
             row[orient_col] = ""
 
     phone_col = next((h for h in fieldnames if h.strip().upper() == "NUM_TELEFONE"), None)
+    hora_col = next((h for h in fieldnames if h.strip().upper() == "HORA"), None)
     changed = 0
     for row in rows:
         original = row.get(orient_col, "") or ""
@@ -352,6 +401,9 @@ def process_file(
             digits = re.sub(r"\D", "", raw_phone)
             if len(digits) == 12 and digits.startswith("55") and digits[4] not in "2345":
                 row[phone_col] = f"{digits[:4]}9{digits[4:]}"
+        if hora_col is not None:
+            new_hora, _ = transform_hora(row.get(hora_col, ""))
+            row[hora_col] = str(new_hora) if new_hora is not None else ""
 
     out_csv = (
         output_csv
