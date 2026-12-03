@@ -203,6 +203,7 @@ WITH parametros_hospital AS (SELECT MAX(CASE WHEN nome = 'P_HOSPITAL_END_COMPLET
 
                                crg."data"::date                  AS data_referencia,
                                pac.codigo                        AS paciente_codigo,
+                               pac.prontuario                    AS prontuario,
                                crg.seq                           AS cirurgia_seq,
 
                                COALESCE(
@@ -352,6 +353,7 @@ SELECT CASE
            END             AS "NUM_TELEFONE",
 
        d.nome_hospital     AS "HOSPITAL_NOME",
+       d.prontuario        AS "PRONTUARIO",
        d.nome              AS "PACIENTE_NOME",
        d.data_cirurgia     AS "DATA",
        d.hora_cirurgia     AS "HORA",

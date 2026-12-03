@@ -379,6 +379,7 @@ case
     else null
     end as "num_telefone",
 d.nome_hospital as "HOSPITAL_NOME",
+d.prontuario as "PRONTUARIO",
 d.paciente as "PACIENTE_NOME",
 d.exame_nome as "EXAME_NOME",
 TO_CHAR(
