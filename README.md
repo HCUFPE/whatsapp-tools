@@ -12,7 +12,7 @@ Repositório de **ferramentas práticas, consultas SQL e base de conhecimento** 
 │   ├── consultas/              # Consultas SQL oficiais (AGHU) e variações por janela (3d / 7d)
 │   ├── gestão do projeto/      # Planilha de acompanhamento do piloto (Pediatria)
 │   └── sede/                   # Documentação oficial da Sede (EBSERH), checklists e treinamentos
-└── scripts/                    # Scripts Python de higienização, validação CSV e destaque Excel
+└── scripts/                    # Scripts Python de higienização, validação CSV, destaque Excel e respostas SERPRO
 ```
 
 ---
@@ -22,7 +22,7 @@ Repositório de **ferramentas práticas, consultas SQL e base de conhecimento** 
 ### `docs/consultas/`
 Consultas SQL para extração de agendamentos diretamente da base **AGHU (PostgreSQL)**:
 - `consultas.sql`, `exames.sql` e `cirurgias.sql`: consultas oficiais distribuídas pela Sede.
-- `templates/`: adaptações prontas com janelas de antecedência de **3 dias (D+3 / 72h)** e **7 dias (D+7)** para os templates do catálogo:
+- `templates/`: adaptações prontas com janelas de antecedência de **3 dias (D+3 / 72h)** e **7 dias (D+7)** (incluindo o campo `prontuario`) para os templates do catálogo:
   - `T02_confirma_consulta_3d.sql` e `T02_confirma_consulta_7d.sql`
   - `T03_confirma_exame_3d.sql` e `T03_confirma_exame_7d.sql`
   - `T04_confirma_cirurgia_3d.sql` e `T04_confirma_cirurgia_7d.sql`
@@ -62,7 +62,7 @@ Documentação institucional, fluxos operacionais, normas e materiais de capacit
 pip install openpyxl pytest
 ```
 
-> **Dica:** `validate_csv.py` utiliza apenas a biblioteca padrão do Python; `openpyxl` é necessário para `highlight_excel_serpro.py` e para a saída `.xlsx` de `clean_orientacoes.py`.
+> **Dica:** `validate_csv.py` utiliza apenas a biblioteca padrão do Python; `openpyxl` é necessário para `highlight_excel_serpro.py`, `process_respostas_serpro.py` e para a saída `.xlsx` de `clean_orientacoes.py`.
 
 ---
 
@@ -74,6 +74,7 @@ Higieniza e padroniza o campo `ORIENTACOES` após a extração do AGHU para aten
 - Separa frases híbridas antes de resolver conflitos e corrige erros recorrentes de digitação do AGHU.
 - Remove duplicidades semânticas (ex.: blocos repetidos de Urina 24h).
 - Formata o texto em **linha única** (sem quebras de linha), respeitando o limite de 1024 caracteres do corpo do template da Meta.
+- Padroniza o campo `HORA` por turno (`07:00–12:59` → `07:00`; `13:00–19:00` → `13:00`).
 
 **Exemplos de uso:**
 
@@ -100,7 +101,7 @@ python scripts/clean_orientacoes.py caminho/arquivo.csv --flow exames
 
 Valida arquivos CSV de acordo com o Catálogo da Rede HU Brasil, políticas da Meta, regras do Módulo de Campanhas do SERPRO e conformidade com a LGPD:
 - Identifica automaticamente o fluxo (`F01` a `F04`) pelo cabeçalho (ou via parâmetro explícito).
-- Verifica formatação de telefone (`55 + DDD + 9 + 8 dígitos`), duplicidades de `num_telefone`, campos obrigatórios, aspas/UTF-8, ausência de dados sensíveis indevidos (LGPD) e termos que disparam bloqueio de marketing na Meta.
+- Verifica formatação de telefone (`55 + DDD + 9 + 8 dígitos`), duplicidades de `num_telefone`, campos obrigatórios (incluindo formato/turno de `HORA`), aspas/UTF-8, ausência de dados sensíveis indevidos (LGPD) e termos que disparam bloqueio de marketing na Meta.
 - Por padrão roda em **modo somente-leitura**; com `--fix`, aplica correções seguras diretamente no arquivo.
 
 **Exemplos de uso:**
@@ -127,6 +128,7 @@ Analisa planilhas `.xlsx` (abas `cirurgias`, `consultas` e `exames`) ou arquivos
 - **Telefone inválido** (nulo, fixo ou fora do padrão `55 + DDD + 9 + 8 dígitos`).
 - **Telefone duplicado** na mesma aba/lote (risco de sobrescrita de variáveis no SERPRO).
 - **Problemas em `ORIENTACOES` / Meta** (quebras de linha ou mensagem renderizada acima de 1024 caracteres).
+- **Inconsistências de `HORA`** (formato inválido ou fora da janela esperada).
 
 **Exemplos de uso:**
 
@@ -139,6 +141,28 @@ python scripts/highlight_excel_serpro.py caminho/extracao.csv --clean-orientacoe
 
 # Define o nome do arquivo de saída e força o fluxo
 python scripts/highlight_excel_serpro.py caminho/extracao.csv -o revisao_serpro.xlsx --flow consultas
+```
+
+---
+
+### 4. `scripts/process_respostas_serpro.py` — Consolidação e enriquecimento de respostas SERPRO
+
+Converte CSV(s) de respostas exportados pelo Módulo de Campanhas do SERPRO em uma planilha `.xlsx` formatada (tabela Excel com ajuste automático de colunas):
+- Mantém as colunas `numTelefone`, `resposta`, `respostaFlow` e `dataResposta`.
+- Adiciona as colunas `CONSULTA_ESPECIALIDADE` e `prontuario`.
+- Quando um arquivo de origem do AGHU (`.csv` ou `.xlsx`) é informado via `--source`, cruza os registros pelo número de telefone (`numTelefone` ↔ `num_telefone`, tolerando variações com/sem `55` e 9º dígito) para preencher `CONSULTA_ESPECIALIDADE` e `prontuario`.
+
+**Exemplos de uso:**
+
+```bash
+# Converte um CSV de respostas para <nome>_respostas.xlsx
+python scripts/process_respostas_serpro.py caminho/respostas.csv
+
+# Enriquece CONSULTA_ESPECIALIDADE e prontuario usando a extração do AGHU
+python scripts/process_respostas_serpro.py caminho/respostas.csv --source consultas_limpo.csv
+
+# Consolida todos os CSVs de uma pasta em um único .xlsx personalizado
+python scripts/process_respostas_serpro.py caminho/pasta_respostas/ --source consultas.xlsx -o respostas_consolidadas.xlsx
 ```
 
 ---
