@@ -70,7 +70,8 @@ WITH parametros_hospital AS (SELECT MAX(CASE WHEN nome = 'P_HOSPITAL_END_COMPLET
 -- PRIORIDADE:
 -- 1. CELULAR (CE)
 -- 2. RESIDENCIAL (RE), SOMENTE SE COMEÇAR COM 9
--- 3. NULL
+-- 3. RECADO (RC), SOMENTE SE COMEÇAR COM 9
+-- 4. NULL
      contatos_agregados AS (SELECT pac_codigo,
 
                                    COALESCE(
@@ -123,6 +124,35 @@ WITH parametros_hospital AS (SELECT MAX(CASE WHEN nome = 'P_HOSPITAL_END_COMPLET
                                                    ORDER BY codigo
                                                ) FILTER (
                                                    WHERE tipo_contato = 'RE'
+                                                     AND numero_limpo LIKE '9%'
+                                                     AND numero_limpo <> ''
+                                                     AND NULLIF(
+                                                         REGEXP_REPLACE(
+                                                             BTRIM(COALESCE(celular, '')),
+                                                             '[^0-9]',
+                                                             '',
+                                                             'g'
+                                                         ),
+                                                         ''
+                                                     ) IS NOT NULL
+                                               )
+                                           )[1],
+
+                                       -- TERCEIRA OPÇÃO: RECADO COMEÇANDO COM 9
+                                           (
+                                               ARRAY_AGG(
+                                                   NULLIF(
+                                                       REGEXP_REPLACE(
+                                                           BTRIM(COALESCE(celular, '')),
+                                                           '[^0-9]',
+                                                           '',
+                                                           'g'
+                                                       ),
+                                                       ''
+                                                   )
+                                                   ORDER BY codigo
+                                               ) FILTER (
+                                                   WHERE tipo_contato = 'RC'
                                                      AND numero_limpo LIKE '9%'
                                                      AND numero_limpo <> ''
                                                      AND NULLIF(
@@ -306,7 +336,8 @@ WITH parametros_hospital AS (SELECT MAX(CASE WHEN nome = 'P_HOSPITAL_END_COMPLET
                                     v.endereco
                              FROM hospital_endereco h
                                       LEFT JOIN LATERAL (
-                                 SELECT CASE
+                                 SELECT d.data_referencia AS "DATA_REFERENCIA",
+       CASE
                                             WHEN COUNT(DISTINCT e.endereco) = 1
                                                 THEN MIN(e.endereco)
                                             END AS endereco
@@ -333,7 +364,8 @@ WITH parametros_hospital AS (SELECT MAX(CASE WHEN nome = 'P_HOSPITAL_END_COMPLET
                                              )) e
                                  ) v ON TRUE)
 
-SELECT CASE
+SELECT d.data_referencia AS "DATA_REFERENCIA",
+       CASE
            WHEN NULLIF(
                    REGEXP_REPLACE(
                            d.num_telefone,
@@ -350,7 +382,7 @@ SELECT CASE
                    'g'
                             )
            ELSE NULL
-           END             AS "NUM_TELEFONE",
+           END             AS "num_telefone",
 
        d.nome_hospital     AS "HOSPITAL_NOME",
        d.prontuario        AS "PRONTUARIO",
@@ -366,8 +398,7 @@ SELECT CASE
        d.unidade_funcional AS "LOCAL",
        '-'::text           AS "ORIENTACOES",
        ph.telefone         AS "TELEFONE_CONTATO",
-       d.procedimento      AS "CIRURGIA_NOME",
-       d.situacao          AS "SITUACAO"
+       d.procedimento      AS "CIRURGIA_NOME"
 
 FROM dados d
 

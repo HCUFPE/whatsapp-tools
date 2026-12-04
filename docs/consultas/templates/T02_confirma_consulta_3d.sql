@@ -88,6 +88,14 @@ WITH PARAMETROS_HOSPITAL AS (SELECT MAX(CASE
                                                  COALESCE(COP.NRO_FONE::TEXT, ''),
                                                  '[^0-9]', '', 'g'
                                              ) LIKE '9%'
+                                       ),
+                                       -- Prioridade 3: recado (RC), somente se o número começar com 9.
+                                           MIN(CONCAT(COP.DDD, COP.NRO_FONE)) FILTER(
+                                               WHERE COP.TIPO_CONTATO = 'RC'
+                                             AND REGEXP_REPLACE(
+                                                 COALESCE(COP.NRO_FONE::TEXT, ''),
+                                                 '[^0-9]', '', 'g'
+                                             ) LIKE '9%'
                                        )
                                    ) AS NUM_TELEFONE
                             FROM AGH.AIP_CONTATOS_PACIENTES COP
@@ -254,8 +262,7 @@ FROM HOSPITAL_ENDERECO H
     )) E
     ) V ON TRUE)
 
-SELECT DADOS.DATA_REFERENCIA AS "DATA_REFERENCIA",
-       '55' || NULLIF(
+SELECT '55' || NULLIF(
         REGEXP_REPLACE(
                 DADOS.NUM_TELEFONE,
                 '[^0-9]', '', 'g'

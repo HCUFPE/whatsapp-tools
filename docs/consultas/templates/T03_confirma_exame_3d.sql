@@ -190,7 +190,7 @@ with parametros_hospital as (
                      '',
                      'g'
              ) as telefone_com_ddd,
--- TELEFONE SEM DDD, PARA VALIDAR O RESIDENCIAL
+-- TELEFONE SEM DDD, PARA VALIDAR O RESIDENCIAL E O RECADO
              REGEXP_REPLACE(
                      BTRIM(coalesce(cop.nro_fone::text, '')),
                      '[^0-9]',
@@ -205,7 +205,8 @@ with parametros_hospital as (
 -- PRIORIDADE:
 -- 1. CE = CELULAR
 -- 2. RE = RESIDENCIAL, SOMENTE SE COMEÇAR COM 9
--- 3. NULL
+-- 3. RC = RECADO, SOMENTE SE COMEÇAR COM 9
+-- 4. NULL
      contatos_agregados as (
          select
              pac_codigo,
@@ -236,6 +237,19 @@ with parametros_hospital as (
                                                    order by codigo
                                                ) filter (
                                                    where tipo_contato = 'RE'
+                                                     and numero_limpo like '9%'
+                                                     and numero_limpo <> ''
+                                                     and nullif(telefone_com_ddd, '') is not null
+                                               )
+                                           )[1],
+
+                                       -- TERCEIRA OPÇÃO: RECADO COMEÇANDO COM 9
+                                           (
+                                               ARRAY_AGG(
+                                                   nullif(telefone_com_ddd, '')
+                                                   order by codigo
+                                               ) filter (
+                                                   where tipo_contato = 'RC'
                                                      and numero_limpo like '9%'
                                                      and numero_limpo <> ''
                                                      and nullif(telefone_com_ddd, '') is not null
@@ -396,8 +410,7 @@ coalesce(
 ) as "ENDERECO",
 d.unidade_funcional as "LOCAL",
 coalesce(nullif(BTRIM(d.recomendacao), ''), '-') as "ORIENTACOES",
-ph.telefone as "TELEFONE_CONTATO",
-d.situacao as "SITUACAO"
+ph.telefone as "TELEFONE_CONTATO"
 from
     dados d
         cross join parametros_hospital ph
