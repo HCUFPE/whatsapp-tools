@@ -110,13 +110,22 @@ def test_respostas_enriched_from_csv_and_xlsx_source(tmp_path: Path) -> None:
 
 
 def test_reference_directory_files_process_cleanly(tmp_path: Path) -> None:
-    ref_dir = Path(__file__).resolve().parent.parent / "reference"
-    if not ref_dir.is_dir():
-        return
+    ref_dir = tmp_path / "reference"
+    ref_dir.mkdir()
+    (ref_dir / "respostas_lote_1.csv").write_text(
+        '"phoneNumberId","campanhaId","etapaId","numTelefone","resposta","respostaFlow","dataResposta"\n'
+        '"1203","camp-1","etapa-1","5581988026848","Confirmo","","03/12/2026 09:54:24"\n',
+        encoding="utf-8",
+    )
+    (ref_dir / "respostas_lote_2.csv").write_text(
+        '"phoneNumberId","campanhaId","etapaId","numTelefone","resposta","respostaFlow","dataResposta"\n'
+        '"1203","camp-2","etapa-2","5581995776666","Não poderei ir","","03/12/2026 10:15:00"\n',
+        encoding="utf-8",
+    )
     out_xlsx = tmp_path / "ref_respostas.xlsx"
     assert prs.main([str(ref_dir), "-o", str(out_xlsx)]) == 0
     wb = openpyxl.load_workbook(out_xlsx)
     ws = wb["respostas"]
-    assert ws.max_row > 1
+    assert ws.max_row == 3
     headers = [ws.cell(row=1, column=c).value for c in range(1, ws.max_column + 1)]
     assert headers == prs.OUTPUT_COLUMNS
