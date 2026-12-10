@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import csv
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +29,8 @@ import webbrowser
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 UI_DIR = REPO_ROOT / "ui"
+SQL_DIR = REPO_ROOT / "docs" / "consultas"
+DEFAULT_ENV_PATH = REPO_ROOT / ".env"
 
 ALLOWED_SCRIPTS: dict[str, dict[str, Any]] = {
     "clean_orientacoes.py": {
@@ -259,6 +262,191 @@ def execute_run_request(payload: dict[str, Any]) -> RunResult:
     )
 
 
+def _infer_flow_hint(template_name: str) -> str:
+    lower = template_name.lower()
+    if "consulta" in lower:
+        return "consultas"
+    if "exame" in lower:
+        return "exames"
+    if "cirurg" in lower:
+        return "cirurgias"
+    return ""
+
+
+def discover_sql_templates(sql_dir: Path = SQL_DIR) -> list[dict[str, str]]:
+    """Return available SQL templates under ``docs/consultas/``."""
+    if not sql_dir.is_dir():
+        return []
+    templates: list[dict[str, str]] = []
+    templates_subdir = sql_dir / "templates"
+    if templates_subdir.is_dir():
+        for p in sorted(templates_subdir.glob("*.sql")):
+            templates.append(
+                {
+                    "id": f"templates/{p.name}",
+                    "name": p.stem,
+                    "filename": p.name,
+                    "category": "Templates (D+3 / D+7)",
+                    "flow_hint": _infer_flow_hint(p.name),
+                }
+            )
+    for p in sorted(sql_dir.glob("*.sql")):
+        templates.append(
+            {
+                "id": p.name,
+                "name": p.stem,
+                "filename": p.name,
+                "category": "Consultas Base",
+                "flow_hint": _infer_flow_hint(p.name),
+            }
+        )
+    return templates
+
+
+def _parse_env_file(env_path: Path) -> dict[str, str]:
+    """Read key=value pairs from a ``.env`` file (using python-dotenv if available)."""
+    if not env_path.is_file():
+        return {}
+    try:
+        from dotenv import dotenv_values  # type: ignore[import-not-found]
+
+        return {k: v for k, v in dotenv_values(env_path).items() if v is not None}
+    except ImportError:
+        values: dict[str, str] = {}
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, val = stripped.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key:
+                values[key] = val
+        return values
+
+
+def load_db_config(env_path: Path = DEFAULT_ENV_PATH) -> dict[str, Any]:
+    """Load PostgreSQL connection settings from ``.env`` with ``os.environ`` fallback."""
+    file_vals = _parse_env_file(env_path)
+
+    def _get(*keys: str, default: str = "") -> str:
+        for k in keys:
+            if k in file_vals and file_vals[k] != "":
+                return str(file_vals[k])
+            env_val = os.environ.get(k, "")
+            if env_val != "":
+                return env_val
+        return default
+
+    host = _get("DB_HOST", "PGHOST")
+    port_raw = _get("DB_PORT", "PGPORT", default="5432")
+    dbname = _get("DB_NAME", "PGDATABASE")
+    user = _get("DB_USER", "PGUSER")
+    password = _get("DB_PASSWORD", "PGPASSWORD")
+    sslmode = _get("DB_SSLMODE", "PGSSLMODE", default="prefer")
+    timeout_raw = _get("DB_CONNECT_TIMEOUT", default="15")
+
+    missing = [
+        label
+        for label, val in (
+            ("DB_HOST", host),
+            ("DB_NAME", dbname),
+            ("DB_USER", user),
+            ("DB_PASSWORD", password),
+        )
+        if not val
+    ]
+    if missing:
+        raise ValueError(
+            f"Configuração de banco incompleta ({', '.join(missing)}). "
+            "Copie .env.example para .env e preencha as credenciais."
+        )
+
+    try:
+        port = int(port_raw)
+    except ValueError as exc:
+        raise ValueError(f"DB_PORT inválido: {port_raw!r}") from exc
+    try:
+        connect_timeout = int(timeout_raw)
+    except ValueError as exc:
+        raise ValueError(f"DB_CONNECT_TIMEOUT inválido: {timeout_raw!r}") from exc
+
+    return {
+        "host": host,
+        "port": port,
+        "dbname": dbname,
+        "user": user,
+        "password": password,
+        "sslmode": sslmode,
+        "connect_timeout": connect_timeout,
+    }
+
+
+def execute_sql_template(
+    template_id: str,
+    *,
+    sql_dir: Path = SQL_DIR,
+    env_path: Path = DEFAULT_ENV_PATH,
+    connect_fn: Any = None,
+) -> dict[str, Any]:
+    """Execute a whitelisted SQL template and save the result CSV to a temp folder."""
+    templates = {t["id"]: t for t in discover_sql_templates(sql_dir)}
+    if template_id not in templates:
+        raise ValueError(f"Template SQL inválido ou não encontrado: {template_id!r}")
+
+    sql_path = sql_dir / template_id
+    sql_text = sql_path.read_text(encoding="utf-8")
+    db_cfg = load_db_config(env_path)
+
+    if connect_fn is None:
+        try:
+            import psycopg2  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise ValueError(
+                "Driver PostgreSQL (psycopg2) não instalado. Execute: pip install psycopg2-binary"
+            ) from exc
+        connect_fn = psycopg2.connect
+
+    started = time.perf_counter()
+    conn = connect_fn(**db_cfg)
+    try:
+        if hasattr(conn, "set_session"):
+            conn.set_session(readonly=True)
+        with conn.cursor() as cur:
+            cur.execute(sql_text)
+            columns = [desc[0] for desc in (cur.description or [])]
+            rows = cur.fetchall() if columns else []
+    finally:
+        conn.close()
+
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = Path(tempfile.mkdtemp(prefix=f"whatsapp_sql_{job_id}_"))
+    with _JOBS_LOCK:
+        _JOBS[job_id] = job_dir
+
+    csv_name = f"{sql_path.stem}.csv"
+    csv_path = job_dir / csv_name
+    with csv_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f, delimiter=",", quoting=csv.QUOTE_MINIMAL)
+        if columns:
+            writer.writerow(columns)
+        writer.writerows(rows)
+
+    duration_ms = int((time.perf_counter() - started) * 1000)
+    return {
+        "job_id": job_id,
+        "template_id": template_id,
+        "csv_path": str(csv_path),
+        "csv_name": csv_name,
+        "size": csv_path.stat().st_size,
+        "row_count": len(rows),
+        "columns": columns,
+        "duration_ms": duration_ms,
+        "flow_hint": templates[template_id]["flow_hint"],
+        "download_url": f"/api/download/{job_id}/{quote(csv_name)}",
+    }
+
+
 class UIRequestHandler(BaseHTTPRequestHandler):
     """HTTP request handler serving the static UI and script execution API."""
 
@@ -312,6 +500,16 @@ class UIRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path_only == "/api/sql-templates":
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "templates": discover_sql_templates(),
+                    "env_exists": DEFAULT_ENV_PATH.is_file(),
+                },
+            )
+            return
+
         if path_only.startswith("/api/download/"):
             rest = path_only[len("/api/download/") :]
             parts = rest.split("/", 1)
@@ -332,7 +530,7 @@ class UIRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         path_only = self.path.split("?", 1)[0]
-        if path_only != "/api/run":
+        if path_only not in {"/api/run", "/api/run-sql"}:
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
             return
 
@@ -352,6 +550,11 @@ class UIRequestHandler(BaseHTTPRequestHandler):
         try:
             raw_body = self.rfile.read(length)
             payload = json.loads(raw_body.decode("utf-8"))
+            if path_only == "/api/run-sql":
+                template_id = str(payload.get("template_id") or "").strip()
+                sql_result = execute_sql_template(template_id)
+                self._send_json(HTTPStatus.OK, sql_result)
+                return
             result = execute_run_request(payload)
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})

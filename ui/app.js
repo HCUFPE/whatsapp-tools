@@ -269,6 +269,117 @@ function fileToBase64(file) {
   });
 }
 
+async function loadSqlTemplates() {
+  const select = el("sqlTemplateSelect");
+  const envBadge = el("envStatusBadge");
+  const runSqlBtn = el("runSqlBtn");
+  if (window.location.protocol === "file:") {
+    select.innerHTML = `<option value="">Disponível apenas com servidor local ativo</option>`;
+    envBadge.className = "badge err";
+    envBadge.textContent = "Servidor offline";
+    runSqlBtn.disabled = true;
+    return;
+  }
+  try {
+    const resp = await fetch("/api/sql-templates", { cache: "no-store" });
+    if (!resp.ok) throw new Error("Falha ao listar templates SQL");
+    const data = await resp.json();
+
+    if (data.env_exists) {
+      envBadge.className = "badge ok";
+      envBadge.textContent = ".env configurado";
+    } else {
+      envBadge.className = "badge err";
+      envBadge.textContent = ".env ausente (copie .env.example)";
+    }
+
+    select.innerHTML = "";
+    const byCategory = {};
+    for (const tpl of data.templates || []) {
+      const cat = tpl.category || "Templates";
+      if (!byCategory[cat]) byCategory[cat] = [];
+      byCategory[cat].push(tpl);
+    }
+
+    for (const [cat, items] of Object.entries(byCategory)) {
+      const group = document.createElement("optgroup");
+      group.label = cat;
+      for (const tpl of items) {
+        const opt = document.createElement("option");
+        opt.value = tpl.id;
+        opt.textContent = tpl.filename;
+        group.appendChild(opt);
+      }
+      select.appendChild(group);
+    }
+
+    if (!select.options.length) {
+      select.innerHTML = `<option value="">Nenhum template .sql encontrado</option>`;
+      runSqlBtn.disabled = true;
+    } else {
+      runSqlBtn.disabled = false;
+    }
+  } catch (err) {
+    select.innerHTML = `<option value="">Erro ao carregar templates</option>`;
+    envBadge.className = "badge err";
+    envBadge.textContent = "Indisponível";
+    runSqlBtn.disabled = true;
+  }
+}
+
+async function runSqlQuery() {
+  const templateId = el("sqlTemplateSelect").value;
+  if (!templateId) return;
+
+  const btn = el("runSqlBtn");
+  const box = el("sqlResultBox");
+  btn.disabled = true;
+  btn.textContent = "Consultando AGHU...";
+  box.className = "sql-result hidden";
+
+  try {
+    const resp = await fetch("/api/run-sql", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ template_id: templateId })
+    });
+    const data = await resp.json();
+    box.classList.remove("hidden");
+
+    if (!resp.ok) {
+      box.className = "sql-result error";
+      box.textContent = data.error || "Erro ao executar consulta SQL.";
+      return;
+    }
+
+    // Set the returned temp CSV as the default input for Limpar Orientações
+    state.files = [];
+    el("localInputPath").value = data.csv_path;
+    state.script = "clean_orientacoes.py";
+    state.options = data.flow_hint ? { flow: data.flow_hint } : {};
+    renderScripts();
+    renderFileConfig();
+    renderOptions();
+    buildCommandPreview();
+
+    box.className = "sql-result";
+    box.innerHTML = `
+      <div>
+        <strong>${escapeHtml(data.csv_name)}</strong> — ${data.row_count} linha(s) em ${data.duration_ms} ms<br/>
+        <span style="color:var(--muted); font-family:var(--mono); font-size:0.8rem;">Definido como entrada padrão de Limpar Orientações: ${escapeHtml(data.csv_path)}</span>
+      </div>
+      <a class="btn" href="${data.download_url}" download="${escapeHtml(data.csv_name)}">Baixar CSV (${formatBytes(data.size)})</a>
+    `;
+  } catch (err) {
+    box.className = "sql-result error";
+    box.classList.remove("hidden");
+    box.textContent = `Erro de conexão: ${String(err)}`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Executar Consulta SQL";
+  }
+}
+
 async function checkServerHealth() {
   const pill = el("serverStatus");
   const text = el("serverStatusText");
@@ -412,6 +523,7 @@ setupDropzone(el("sourceDropzone"), el("sourceFileInput"), (files) => {
 el("localInputPath").addEventListener("input", buildCommandPreview);
 el("localSourcePath").addEventListener("input", buildCommandPreview);
 el("runBtn").addEventListener("click", runScript);
+el("runSqlBtn").addEventListener("click", runSqlQuery);
 
 el("copyBtn").addEventListener("click", async () => {
   const cmd = el("commandPreview").textContent;
@@ -441,3 +553,4 @@ renderFileConfig();
 renderOptions();
 buildCommandPreview();
 checkServerHealth();
+loadSqlTemplates();

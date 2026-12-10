@@ -4,6 +4,26 @@ Repositório de **ferramentas práticas, consultas SQL e base de conhecimento** 
 
 ---
 
+## Fluxo Operacional Diário (Passo a Passo)
+
+1. **Iniciar o servidor da interface web:** certifique-se de que o arquivo `.env` foi criado na raiz a partir de `.env.example` e dê um duplo clique em [`run_ui.bat`](run_ui.bat) (ou execute `python scripts/ui_server.py`). A interface abrirá em `http://127.0.0.1:8765/`.
+2. **Selecionar a consulta SQL:** no painel **0. Extrair do Banco AGHU (SQL)**, escolha o template SQL correspondente à campanha do dia.
+3. **Executar a consulta SQL:** clique em **Executar Consulta SQL**. O CSV retornado do AGHU será salvo em uma pasta temporária e definido automaticamente como entrada padrão do próximo passo (guarde ou baixe uma cópia desse primeiro CSV, pois ele também será usado ao final do turno).
+4. **Executar o 1º script (*Limpar Orientações*):** clique em **Executar script** para rodar [`clean_orientacoes.py`](scripts/clean_orientacoes.py), gerando o CSV limpo (`*_limpo.csv`) e a planilha Excel destacada (`*_highlighted.xlsx`).
+5. **Enviar no Teams:** envie o arquivo Excel (`.xlsx`) gerado no grupo do Microsoft Teams para conferência.
+6. **Aguardar aprovação ou ajustes do gestor do processo:**
+   - **Se houver alterações no AGHU:** após a correção no sistema, **reinicie o processo** desde a etapa 2 (nova consulta SQL).
+   - **Se forem apenas ajustes pontuais para envio:** altere **manualmente o CSV limpo** que será submetido.
+7. **Executar o 2º script (*Validar CSV*):** selecione **Validar CSV** ([`validate_csv.py`](scripts/validate_csv.py)) na interface e valide o CSV final antes do upload (use `--fix` se precisar aplicar correções automáticas seguras).
+8. **Parar a campanha do dia anterior no SERPRO:** acesse o Módulo de Campanhas do SERPRO e encerre/pare a campanha do dia anterior.
+9. **Clonar a campanha de referência no SERPRO:** crie um clone a partir da campanha de referência (**nunca altere a campanha de referência** — trabalhe sempre sobre um clone).
+10. **Carregar o CSV e executar a campanha:** importe o CSV validado no clone, confira os dados e dispare/execute a campanha.
+11. **Baixar o analytics do SERPRO ao final do turno:** ao término do seu turno, exporte/baixe o CSV de respostas (analytics) da campanha executada.
+12. **Executar o 3º script (*Processar as respostas do Serpro*):** na interface web, selecione **Processar as respostas do Serpro** ([`process_respostas_serpro.py`](scripts/process_respostas_serpro.py)), carregue o CSV de respostas baixado do SERPRO e informe em `--source` o **primeiro CSV obtido na consulta SQL** (etapa 3) para preencher `CONSULTA_ESPECIALIDADE` e `prontuario`.
+13. **Enviar as respostas no Teams:** pegue a planilha Excel (`.xlsx`) gerada na etapa anterior e envie no **mesmo grupo do Teams** utilizado na etapa 5.
+
+---
+
 ## Estrutura do Projeto
 
 ```text
@@ -172,7 +192,9 @@ python scripts/process_respostas_serpro.py caminho/pasta_respostas/ --source con
 Para evitar digitar os comandos manualmente, o repositório inclui uma página estática ([`ui/index.html`](ui/index.html)) com um servidor local sem dependências externas ([`scripts/ui_server.py`](scripts/ui_server.py)):
 
 - **No Windows (1 clique):** dê um duplo clique em `run_ui.bat` (ou execute `python scripts/ui_server.py`).
-- O navegador abrirá automaticamente em `http://127.0.0.1:8765/`, onde você pode arrastar e soltar os arquivos, escolher o script e as flags, executar e baixar os arquivos gerados.
+- O navegador abrirá automaticamente em `http://127.0.0.1:8765/`, onde você pode:
+  - Extrair dados diretamente do AGHU escolhendo um template SQL (`docs/consultas/`); para isso, copie `.env.example` para `.env` na raiz do projeto e preencha as credenciais do PostgreSQL. O CSV retornado é salvo em pasta temporária e já fica selecionado como entrada padrão de **Limpar Orientações**.
+  - Arrastar e soltar os arquivos, escolher o script e as flags, executar e baixar os arquivos gerados.
 - Se abrir [`ui/index.html`](ui/index.html) diretamente sem o servidor, a página funciona como gerador de comando (com botões para copiar o comando ou baixar um `.bat`).
 
 ---

@@ -352,3 +352,37 @@ select:focus {
 
 .hidden { display: none !important; }
 .mt-12 { margin-top: 12px; }
+
+.sql-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sql-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.sql-result {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.88rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sql-result.error {
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fca5a5;
+}

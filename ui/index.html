@@ -19,6 +19,23 @@
       </div>
     </header>
 
+    <section class="card" id="sqlCard">
+      <div class="sql-header">
+        <h2 class="section-title" style="margin: 0;">0. Extrair do Banco AGHU (SQL)</h2>
+        <span id="envStatusBadge" class="badge"></span>
+      </div>
+      <div class="sql-row mt-12">
+        <label class="field" style="flex: 1;">
+          <span class="label-text">Template SQL</span>
+          <select id="sqlTemplateSelect">
+            <option value="">Carregando templates...</option>
+          </select>
+        </label>
+        <button id="runSqlBtn" class="btn btn-primary" type="button">Executar Consulta SQL</button>
+      </div>
+      <div id="sqlResultBox" class="sql-result hidden"></div>
+    </section>
+
     <section class="card">
       <h2 class="section-title">1. Escolha o script</h2>
       <div class="script-grid" id="scriptGrid"></div>

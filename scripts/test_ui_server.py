@@ -10,7 +10,10 @@ import pytest
 from ui_server import (
     _sanitize_filename,
     build_command_args,
+    discover_sql_templates,
     execute_run_request,
+    execute_sql_template,
+    load_db_config,
 )
 
 
@@ -81,3 +84,93 @@ def test_execute_run_request_clean_orientacoes_no_excel() -> None:
     assert res.exit_code == 0, res.stderr
     output_names = [o["name"] for o in res.outputs]
     assert "exames_limpo.csv" in output_names
+
+
+def test_discover_sql_templates_finds_templates() -> None:
+    templates = discover_sql_templates()
+    ids = [t["id"] for t in templates]
+    assert "templates/T02_confirma_consulta_3d.sql" in ids
+    assert "consultas.sql" in ids
+
+
+def test_load_db_config_reads_env_and_validates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("DB_HOST", "PGHOST", "DB_NAME", "PGDATABASE", "DB_USER", "PGUSER", "DB_PASSWORD", "PGPASSWORD"):
+        monkeypatch.delenv(var, raising=False)
+
+    empty_env = tmp_path / ".env.empty"
+    empty_env.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="Configuração de banco incompleta"):
+        load_db_config(empty_env)
+
+    valid_env = tmp_path / ".env"
+    valid_env.write_text(
+        "DB_HOST=10.0.0.5\nDB_PORT=5433\nDB_NAME=dbaghu\nDB_USER=ro_user\nDB_PASSWORD=secret\n",
+        encoding="utf-8",
+    )
+    cfg = load_db_config(valid_env)
+    assert cfg["host"] == "10.0.0.5"
+    assert cfg["port"] == 5433
+    assert cfg["dbname"] == "dbaghu"
+    assert cfg["user"] == "ro_user"
+    assert cfg["password"] == "secret"
+
+
+def test_execute_sql_template_writes_temp_csv(tmp_path: Path) -> None:
+    sql_dir = tmp_path / "consultas"
+    tpl_dir = sql_dir / "templates"
+    tpl_dir.mkdir(parents=True)
+    (tpl_dir / "T03_confirma_exame_3d.sql").write_text("SELECT 1;", encoding="utf-8")
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "DB_HOST=localhost\nDB_NAME=dbaghu\nDB_USER=ro\nDB_PASSWORD=pw\n",
+        encoding="utf-8",
+    )
+
+    class _FakeCursor:
+        description = [("NOME",), ("num_telefone",), ("ORIENTACOES",)]
+
+        def execute(self, sql: str) -> None:
+            self.sql = sql
+
+        def fetchall(self) -> list[tuple[str, ...]]:
+            return [("João", "5581999998888", "Jejum 8h")]
+
+        def __enter__(self) -> "_FakeCursor":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    class _FakeConn:
+        def __init__(self) -> None:
+            self.readonly = False
+
+        def set_session(self, readonly: bool = False) -> None:
+            self.readonly = readonly
+
+        def cursor(self) -> _FakeCursor:
+            return _FakeCursor()
+
+        def close(self) -> None:
+            return None
+
+    fake_conn = _FakeConn()
+    res = execute_sql_template(
+        "templates/T03_confirma_exame_3d.sql",
+        sql_dir=sql_dir,
+        env_path=env_file,
+        connect_fn=lambda **kwargs: fake_conn,
+    )
+
+    assert fake_conn.readonly is True
+    assert res["row_count"] == 1
+    assert res["flow_hint"] == "exames"
+    csv_path = Path(res["csv_path"])
+    assert csv_path.is_file()
+    content = csv_path.read_text(encoding="utf-8")
+    assert "NOME,num_telefone,ORIENTACOES" in content
+    assert "João,5581999998888,Jejum 8h" in content
+
+    with pytest.raises(ValueError, match="Template SQL inválido"):
+        execute_sql_template("../secret.sql", sql_dir=sql_dir, env_path=env_file)
