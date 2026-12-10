@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WhatsApp Tools — Executor de Scripts</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>WhatsApp Tools — Executor de Scripts</h1>
+        <p class="subtitle">Arraste seus arquivos, escolha o script e as opções e execute com um clique.</p>
+      </div>
+      <div id="serverStatus" class="status-pill offline" title="Status do servidor local">
+        <span class="dot"></span>
+        <span id="serverStatusText">Verificando servidor local...</span>
+      </div>
+    </header>
+
+    <section class="card">
+      <h2 class="section-title">1. Escolha o script</h2>
+      <div class="script-grid" id="scriptGrid"></div>
+    </section>
+
+    <section class="card">
+      <h2 class="section-title">2. Arquivos de entrada</h2>
+
+      <div id="primaryDropzone" class="dropzone" tabindex="0">
+        <strong>Arraste e solte o(s) arquivo(s) aqui</strong>
+        <span id="primaryDropHint">ou clique para selecionar (.csv / .xlsx)</span>
+        <input id="primaryFileInput" type="file" class="hidden" />
+      </div>
+      <div id="primaryFileList" class="file-list"></div>
+
+      <label class="field mt-12">
+        <span class="label-text">Ou informe o caminho local (arquivo ou pasta)</span>
+        <input id="localInputPath" type="text" placeholder="Ex.: C:\dados\campanha.csv ou C:\dados\pasta_csvs\" />
+        <span>Se preenchido, o script usará este caminho diretamente no disco (útil para pastas inteiras).</span>
+      </label>
+
+      <div id="sourceWrapper" class="mt-12 hidden">
+        <hr style="border: 0; border-top: 1px solid var(--border); margin: 18px 0;" />
+        <div id="sourceDropzone" class="dropzone" tabindex="0">
+          <strong>Arquivo de origem AGHU (--source, opcional)</strong>
+          <span>Arraste o CSV ou XLSX do AGHU para enriquecer CONSULTA_ESPECIALIDADE e prontuario</span>
+          <input id="sourceFileInput" type="file" accept=".csv,.xlsx" class="hidden" />
+        </div>
+        <div id="sourceFileList" class="file-list"></div>
+
+        <label class="field mt-12">
+          <span class="label-text">Ou informe o caminho local do --source</span>
+          <input id="localSourcePath" type="text" placeholder="Ex.: C:\dados\consultas_limpo.csv" />
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="section-title">3. Opções do script</h2>
+      <div id="optionsContainer" class="grid-2"></div>
+    </section>
+
+    <section class="card">
+      <h2 class="section-title">4. Comando e execução</h2>
+      <div id="commandPreview" class="cmd-box"></div>
+      <div class="actions">
+        <button id="runBtn" class="btn btn-primary" type="button">Executar script</button>
+        <button id="copyBtn" class="btn" type="button">Copiar comando</button>
+        <button id="batBtn" class="btn" type="button">Baixar .bat</button>
+      </div>
+      <div id="staticNotice" class="notice hidden">
+        <strong>Modo estático:</strong> navegadores não executam comandos locais diretamente por segurança.
+        Para executar pelo botão acima, inicie o servidor local com <code>run_ui.bat</code> (ou <code>python scripts/ui_server.py</code>), ou use <strong>Copiar comando</strong> / <strong>Baixar .bat</strong>.
+      </div>
+    </section>
+
+    <section id="outputCard" class="card hidden">
+      <h2 class="section-title">Resultado da execução</h2>
+      <div class="meta-row">
+        <span id="exitBadge" class="badge"></span>
+        <span id="durationText" style="color: var(--muted);"></span>
+      </div>
+      <div id="terminalOutput" class="terminal"></div>
+      <div id="downloadsContainer" class="downloads"></div>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

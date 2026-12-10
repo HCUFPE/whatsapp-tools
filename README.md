@@ -167,6 +167,16 @@ python scripts/process_respostas_serpro.py caminho/pasta_respostas/ --source con
 
 ---
 
+### Executando pela Interface Web (Drag & Drop)
+
+Para evitar digitar os comandos manualmente, o repositório inclui uma página estática ([`ui/index.html`](ui/index.html)) com um servidor local sem dependências externas ([`scripts/ui_server.py`](scripts/ui_server.py)):
+
+- **No Windows (1 clique):** dê um duplo clique em `run_ui.bat` (ou execute `python scripts/ui_server.py`).
+- O navegador abrirá automaticamente em `http://127.0.0.1:8765/`, onde você pode arrastar e soltar os arquivos, escolher o script e as flags, executar e baixar os arquivos gerados.
+- Se abrir [`ui/index.html`](ui/index.html) diretamente sem o servidor, a página funciona como gerador de comando (com botões para copiar o comando ou baixar um `.bat`).
+
+---
+
 ### Executando os testes automatizados
 
 A pasta `scripts/` inclui testes unitários para os validadores e regras de limpeza:
