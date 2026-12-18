@@ -365,3 +365,100 @@ def test_highlight_excel_serpro_transforms_hora_in_xlsx_input(tmp_path: Path) ->
     assert ws_out.cell(row=3, column=hora_col).value == datetime.time(19, 30)
     assert ws_out.cell(row=3, column=hora_col).fill.start_color.rgb in ("00FFA500", "FFA500")
     assert "HORA FORA DO TURNO" in str(ws_out.cell(row=3, column=status_col).value)
+
+
+def test_duplicate_phone_consulta_especialidade_same_is_error_different_is_warning(
+    tmp_path: Path,
+) -> None:
+    csv_in = tmp_path / "consultas_ped.csv"
+    rows = [
+        {
+            "NUM_TELEFONE": "5581987654321",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "CONSULTA_ESPECIALIDADE": "gastro-pediatria",
+            "DATA": "25/11/2026",
+            "HORA": "08:00",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Ambulatório",
+            "ORIENTACOES": "-",
+        },
+        {
+            "NUM_TELEFONE": "5581987654321",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "CONSULTA_ESPECIALIDADE": "Gastro-Pediatria",
+            "DATA": "25/11/2026",
+            "HORA": "09:00",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Ambulatório",
+            "ORIENTACOES": "-",
+        },
+        {
+            "NUM_TELEFONE": "5581987654321",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "CONSULTA_ESPECIALIDADE": "oncopediatria",
+            "DATA": "25/11/2026",
+            "HORA": "10:00",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Ambulatório",
+            "ORIENTACOES": "-",
+        },
+        {
+            "NUM_TELEFONE": "5581999998888",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "CONSULTA_ESPECIALIDADE": "Pneumologia pediátrica",
+            "DATA": "25/11/2026",
+            "HORA": "14:00",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Ambulatório",
+            "ORIENTACOES": "-",
+        },
+        {
+            "NUM_TELEFONE": "5581999998888",
+            "HOSPITAL_NOME": "HC-UFPE",
+            "CONSULTA_ESPECIALIDADE": "oncopediatria",
+            "DATA": "25/11/2026",
+            "HORA": "15:00",
+            "ENDERECO": "Av. Prof. Moraes Rego, 1235",
+            "LOCAL": "Ambulatório",
+            "ORIENTACOES": "-",
+        },
+    ]
+    with csv_in.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    csv_out = tmp_path / "consultas_ped_limpo.csv"
+    xlsx_out = tmp_path / "consultas_ped_highlighted.xlsx"
+    assert co.main([str(csv_in), "-o", str(csv_out), "--excel", str(xlsx_out)]) == 0
+
+    wb = openpyxl.load_workbook(xlsx_out)
+    ws = wb["consultas"]
+    headers = hes.build_header_map(ws)
+    phone_col = headers["NUM_TELEFONE"]
+    status_col = headers["VALIDACAO_SERPRO"]
+
+    # Rows 2 and 3: same CONSULTA_ESPECIALIDADE -> error (red fill)
+    for r in (2, 3):
+        status_val = str(ws.cell(row=r, column=status_col).value)
+        assert "ERRO DUPLICADO" in status_val
+        assert "mesma CONSULTA_ESPECIALIDADE" in status_val
+        assert ws.cell(row=r, column=phone_col).fill.start_color.rgb in ("00FFC7CE", "FFC7CE")
+        assert ws.cell(row=r, column=status_col).fill.start_color.rgb in ("00FFC7CE", "FFC7CE")
+
+    # Row 4: different CONSULTA_ESPECIALIDADE from rows 2 & 3 -> warning only (yellow fill)
+    status_row4 = str(ws.cell(row=4, column=status_col).value)
+    assert "AVISO DUPLICADO" in status_row4
+    assert "separar campanhas" in status_row4
+    assert "ERRO DUPLICADO" not in status_row4
+    assert ws.cell(row=4, column=phone_col).fill.start_color.rgb in ("00FFEB9C", "FFEB9C")
+    assert ws.cell(row=4, column=status_col).fill.start_color.rgb in ("00FFEB9C", "FFEB9C")
+
+    # Rows 5 and 6: different CONSULTA_ESPECIALIDADE -> warning only (yellow fill)
+    for r in (5, 6):
+        status_val = str(ws.cell(row=r, column=status_col).value)
+        assert "AVISO DUPLICADO" in status_val
+        assert "separar campanhas" in status_val
+        assert "ERRO DUPLICADO" not in status_val
+        assert ws.cell(row=r, column=phone_col).fill.start_color.rgb in ("00FFEB9C", "FFEB9C")
+        assert ws.cell(row=r, column=status_col).fill.start_color.rgb in ("00FFEB9C", "FFEB9C")

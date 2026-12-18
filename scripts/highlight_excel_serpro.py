@@ -166,7 +166,14 @@ def process_sheet(
     from clean_orientacoes import transform_hora
 
     stats = Counter(
-        total=0, ok=0, invalid_phone=0, duplicate_phone=0, meta_issue=0, hora_out_of_range=0
+        total=0,
+        ok=0,
+        invalid_phone=0,
+        duplicate_phone=0,
+        duplicate_same_spec=0,
+        duplicate_diff_spec=0,
+        meta_issue=0,
+        hora_out_of_range=0,
     )
     headers = build_header_map(ws)
 
@@ -180,13 +187,19 @@ def process_sheet(
         status_header = ws.cell(row=1, column=status_col, value="VALIDACAO_SERPRO")
         status_header.font = Font(bold=True)
 
-    # Pass 1: collect phone occurrences for duplicate detection (using normalized/fixed digits)
+    # Pass 1: collect phone occurrences and specialty values for duplicate detection
     phone_rows: dict[str, list[int]] = defaultdict(list)
+    row_specs: dict[int, str] = {}
+    spec_col = headers.get("CONSULTA_ESPECIALIDADE") or headers.get("ESPECIALIDADE")
     if phone_col is not None:
         for row_idx in range(2, ws.max_row + 1):
             digits, _ = check_phone(ws.cell(row=row_idx, column=phone_col).value)
             if digits:
                 phone_rows[digits].append(row_idx)
+                if spec_col is not None:
+                    row_specs[row_idx] = cell_str(
+                        ws.cell(row=row_idx, column=spec_col).value
+                    ).casefold()
 
     body_template = BODY_TEMPLATES[sheet_key]
 
@@ -240,13 +253,40 @@ def process_sheet(
         # 2) Duplicate phone check (within the same sheet)
         if digits and len(phone_rows.get(digits, [])) > 1:
             other_rows = [r for r in phone_rows[digits] if r != row_idx]
-            reasons.append(f"DUPLICADO: NUM_TELEFONE repetido na(s) linha(s) {other_rows}")
             stats["duplicate_phone"] += 1
             has_any_issue = True
-            if phone_col is not None and not phone_err:
-                c = ws.cell(row=row_idx, column=phone_col)
-                c.fill = FILL_DUPLICATE_PHONE
-                c.font = FONT_DUPLICATE_PHONE
+
+            if spec_col is not None:
+                my_spec = row_specs.get(row_idx, "")
+                same_spec_rows = [r for r in other_rows if row_specs.get(r, "") == my_spec]
+                diff_spec_rows = [r for r in other_rows if row_specs.get(r, "") != my_spec]
+
+                if same_spec_rows:
+                    reasons.append(
+                        f"ERRO DUPLICADO: NUM_TELEFONE repetido com a mesma CONSULTA_ESPECIALIDADE na(s) linha(s) {same_spec_rows}"
+                    )
+                    stats["duplicate_same_spec"] += 1
+                    discard_row = True
+                    if phone_col is not None and not phone_err:
+                        c = ws.cell(row=row_idx, column=phone_col)
+                        c.fill = FILL_INVALID_PHONE
+                        c.font = FONT_INVALID_PHONE
+
+                if diff_spec_rows:
+                    reasons.append(
+                        f"AVISO DUPLICADO: NUM_TELEFONE repetido com CONSULTA_ESPECIALIDADE diferente na(s) linha(s) {diff_spec_rows} (separar campanhas)"
+                    )
+                    stats["duplicate_diff_spec"] += 1
+                    if phone_col is not None and not phone_err and not same_spec_rows:
+                        c = ws.cell(row=row_idx, column=phone_col)
+                        c.fill = FILL_DUPLICATE_PHONE
+                        c.font = FONT_DUPLICATE_PHONE
+            else:
+                reasons.append(f"DUPLICADO: NUM_TELEFONE repetido na(s) linha(s) {other_rows}")
+                if phone_col is not None and not phone_err:
+                    c = ws.cell(row=row_idx, column=phone_col)
+                    c.fill = FILL_DUPLICATE_PHONE
+                    c.font = FONT_DUPLICATE_PHONE
 
         # 3) ORIENTACOES line breaks & Meta 1024-char limit
         meta_flagged = False
